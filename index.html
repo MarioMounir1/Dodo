@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;600&family=Caveat:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=12" />
+    <link rel="stylesheet" href="styles.css?v=13" />
   </head>
   <body class="is-locked">
     <!-- Subtle warm paper texture overlay -->
@@ -24,6 +24,18 @@
       <span class="whisper-heart" aria-hidden="true">♥</span>
       <span>بحبك اوي يادودو</span>
       <span class="whisper-heart" aria-hidden="true">♥</span>
+    </div>
+
+    <!-- Snapchat-style peeking & waving avatars -->
+    <div id="avatar-peek-stage" class="avatar-peek-stage" aria-hidden="true">
+      <div id="avatar-left" class="avatar-peek avatar-peek-left">
+        <span class="avatar-bubble" dir="rtl" lang="ar">باي باي ♥</span>
+        <img src="photos/avatar-mario.png" alt="Mario waving" class="avatar-img" />
+      </div>
+      <div id="avatar-right" class="avatar-peek avatar-peek-right">
+        <span class="avatar-bubble" dir="rtl" lang="ar">باي باي ♥</span>
+        <img src="photos/avatar-dodo.png" alt="دودو waving" class="avatar-img" />
+      </div>
     </div>
 
     <!-- PASSWORD LOCK OVERLAY -->
@@ -551,6 +563,6 @@
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
     <script src="config.js?v=11"></script>
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=13"></script>
   </body>
 </html>

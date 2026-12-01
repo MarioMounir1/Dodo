@@ -67,6 +67,42 @@
     setInterval(showLoveWhisper, 30000);
   }
 
+  // ================= SNAPCHAT-STYLE PEEKING AVATARS =================
+  const avatarLeft = $("avatar-left");
+  const avatarRight = $("avatar-right");
+  let avatarLoopStarted = false;
+
+  function triggerAvatarPeek() {
+    if (!avatarLeft || !avatarRight || document.body.classList.contains("is-locked")) return;
+    avatarLeft.classList.add("is-peeking");
+    setTimeout(() => {
+      if (!document.body.classList.contains("is-locked")) {
+        avatarRight.classList.add("is-peeking");
+      }
+    }, 180);
+
+    setTimeout(() => {
+      avatarLeft.classList.remove("is-peeking");
+      setTimeout(() => {
+        avatarRight.classList.remove("is-peeking");
+      }, 150);
+    }, 4400);
+  }
+
+  function startAvatarPeekLoop() {
+    if (avatarLoopStarted) return;
+    avatarLoopStarted = true;
+    setTimeout(triggerAvatarPeek, 2200);
+    setInterval(triggerAvatarPeek, 26000);
+  }
+
+  if (avatarLeft) {
+    avatarLeft.addEventListener("click", () => spawnHearts(avatarLeft, 10));
+  }
+  if (avatarRight) {
+    avatarRight.addEventListener("click", () => spawnHearts(avatarRight, 10));
+  }
+
   function unlockSite(animate) {
     document.body.classList.remove("is-locked");
     if (lockScreen) {
@@ -77,6 +113,7 @@
       spawnHearts(lockCard, 18);
     }
     startLoveWhisperLoop();
+    startAvatarPeekLoop();
   }
 
   if (lockCfg && lockCfg.enabled && dayInput && monthInput && yearInput) {
