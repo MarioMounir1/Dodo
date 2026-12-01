@@ -77,7 +77,7 @@
 
   const avatarDialogues = [
     { mario: "بحبك اوي يادودو ♥", dodo: "بحبك يامووري ♥", first: "mario" },
-    { mario: "مرفووووض 😂", dodo: "ماريوووو", first: "dodo" },
+    { mario: "مرفووووض", dodo: "ماريوووو", first: "dodo" },
   ];
 
   function triggerAvatarPeek() {
