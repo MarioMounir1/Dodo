@@ -70,23 +70,41 @@
   // ================= SNAPCHAT-STYLE PEEKING AVATARS =================
   const avatarLeft = $("avatar-left");
   const avatarRight = $("avatar-right");
+  const avatarBubbleLeft = $("avatar-bubble-left");
+  const avatarBubbleRight = $("avatar-bubble-right");
   let avatarLoopStarted = false;
+  let avatarDialogueIdx = 0;
+
+  const avatarDialogues = [
+    { mario: "بحبك اوي يادودو ♥", dodo: "بحبك يامووري ♥", first: "mario" },
+    { mario: "مرفووووض 😂", dodo: "ماريوووو", first: "dodo" },
+  ];
 
   function triggerAvatarPeek() {
     if (!avatarLeft || !avatarRight || document.body.classList.contains("is-locked")) return;
-    avatarLeft.classList.add("is-peeking");
+
+    const line = avatarDialogues[avatarDialogueIdx % avatarDialogues.length];
+    avatarDialogueIdx += 1;
+
+    if (avatarBubbleLeft) avatarBubbleLeft.textContent = line.mario;
+    if (avatarBubbleRight) avatarBubbleRight.textContent = line.dodo;
+
+    const firstEl = line.first === "dodo" ? avatarRight : avatarLeft;
+    const secondEl = line.first === "dodo" ? avatarLeft : avatarRight;
+
+    firstEl.classList.add("is-peeking");
     setTimeout(() => {
       if (!document.body.classList.contains("is-locked")) {
-        avatarRight.classList.add("is-peeking");
+        secondEl.classList.add("is-peeking");
       }
-    }, 180);
+    }, 320);
 
     setTimeout(() => {
-      avatarLeft.classList.remove("is-peeking");
+      firstEl.classList.remove("is-peeking");
       setTimeout(() => {
-        avatarRight.classList.remove("is-peeking");
-      }, 150);
-    }, 4400);
+        secondEl.classList.remove("is-peeking");
+      }, 160);
+    }, 4600);
   }
 
   function startAvatarPeekLoop() {
