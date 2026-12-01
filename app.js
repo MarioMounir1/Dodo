@@ -458,11 +458,13 @@
         },
         (err) => {
           console.warn("Memories sync error:", err);
-          dynamicMemories = readLocal(LOCAL_MEMORIES_KEY).map((m) => ({
-            ...m,
-            isUserAdded: true,
-          }));
-          renderGallery();
+          if (!dynamicMemories.length) {
+            dynamicMemories = readLocal(LOCAL_MEMORIES_KEY).map((m) => ({
+              ...m,
+              isUserAdded: true,
+            }));
+            renderGallery();
+          }
         }
       );
   } else {
@@ -789,9 +791,11 @@
         },
         (err) => {
           console.warn("Songs Firestore fallback to local:", err);
-          songsUseLocal = true;
-          dynamicSongs = readLocal(LOCAL_SONGS_KEY).map((s) => ({ ...s, isUserAdded: true }));
-          renderSongs();
+          if (!dynamicSongs.length) {
+            songsUseLocal = true;
+            dynamicSongs = readLocal(LOCAL_SONGS_KEY).map((s) => ({ ...s, isUserAdded: true }));
+            renderSongs();
+          }
         }
       );
   } else {
@@ -1129,8 +1133,10 @@
         },
         (err) => {
           console.warn("Bucket list Firestore fallback to local:", err);
-          bucketUseLocal = true;
-          loadLocalBucket();
+          if (!bucketItems.length) {
+            bucketUseLocal = true;
+            loadLocalBucket();
+          }
         }
       );
   } else {
@@ -1278,8 +1284,10 @@
         },
         (err) => {
           console.warn("Notes sync error:", err);
-          notesList = readLocal(LOCAL_NOTES_KEY);
-          renderNotes();
+          if (!notesList.length) {
+            notesList = readLocal(LOCAL_NOTES_KEY);
+            renderNotes();
+          }
         }
       );
   } else {
@@ -1455,7 +1463,7 @@
           }
         });
       },
-      { threshold: 0.05 }
+      { threshold: 0.01 }
     );
     document.querySelectorAll(".reveal").forEach((el) => observer.observe(el));
   }
