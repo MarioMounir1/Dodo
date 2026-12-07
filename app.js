@@ -1284,7 +1284,7 @@
         addVideoError.textContent =
           err && err.code === "storage/unauthorized"
             ? "Upload blocked — Firebase Storage rules need to allow writes to /videos."
-            : "Could not upload the video. Check your connection or Firebase Storage setup.";
+            : `Could not upload the video (${(err && (err.code || err.message)) || "unknown error"}).`;
       } finally {
         hideVideoUploadProgress();
         saveVideoBtn.disabled = false;
