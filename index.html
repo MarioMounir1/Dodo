@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;600&family=Caveat:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=14" />
+    <link rel="stylesheet" href="styles.css?v=16" />
   </head>
   <body class="is-locked">
     <!-- Subtle warm paper texture overlay -->
@@ -585,36 +585,26 @@
         <button class="lightbox-close" type="button" aria-label="Close" data-close-add-video="true">×</button>
 
         <h3 id="add-video-title" class="add-modal-title">Add a Video Memory ▶</h3>
-        <p class="add-modal-sub" dir="rtl" lang="ar">أضيفوا فيديو أو لينك لذكرى حلوة بينكم</p>
+        <p class="add-modal-sub" dir="rtl" lang="ar">أضيفوا فيديو من الموبايل أو الجهاز واكتبوا الذكرى بتاعته</p>
 
         <form id="add-video-form" class="add-memory-form">
-          <div class="field-group">
-            <label class="field-label" for="video-url">Video link (YouTube, Google Drive, Vimeo, Streamable, or .mp4)</label>
-            <input
-              id="video-url"
-              class="field-input"
-              type="url"
-              placeholder="https://youtu.be/... or https://drive.google.com/..."
-              dir="ltr"
-            />
-          </div>
-
-          <div class="video-source-divider" aria-hidden="true">
-            <span>or upload a short clip (&lt; 700 KB)</span>
-          </div>
-
-          <label class="video-file-picker" for="video-file-input">
+          <label class="photo-dropzone video-dropzone" for="video-file-input" id="video-dropzone">
             <input id="video-file-input" type="file" accept="video/*" hidden />
-            <span class="video-file-btn">🎬 Choose Video File</span>
-            <span id="video-file-name" class="video-file-name">No clip selected</span>
+            <video id="video-file-preview" class="video-preview-player" muted playsinline controls hidden></video>
+            <div id="video-dropzone-empty" class="dropzone-empty">
+              <span class="dropzone-icon" aria-hidden="true">🎬</span>
+              <span class="dropzone-text">Tap to choose a video</span>
+              <span class="dropzone-ar" dir="rtl" lang="ar">اختاروا فيديو من الموبايل أو الجهاز</span>
+            </div>
           </label>
+          <p id="video-file-name" class="video-file-meta" hidden></p>
 
           <label class="photo-dropzone video-thumb-dropzone" for="video-thumb-input" id="video-thumb-dropzone">
             <input id="video-thumb-input" type="file" accept="image/*" hidden />
             <img id="video-thumb-preview" class="photo-preview" alt="Selected video cover preview" hidden />
             <div id="video-thumb-empty" class="dropzone-empty">
               <span class="dropzone-icon" aria-hidden="true">🎞️</span>
-              <span class="dropzone-text">Optional cover photo / screenshot</span>
+              <span class="dropzone-text">Optional cover photo (auto-captured if left empty)</span>
               <span class="dropzone-ar" dir="rtl" lang="ar">صورة غلاف للفيديو (اختياري)</span>
             </div>
           </label>
@@ -665,6 +655,13 @@
             </div>
           </div>
 
+          <div id="video-upload-progress" class="video-upload-progress" hidden>
+            <div class="bucket-bar-track">
+              <div id="video-upload-bar" class="bucket-bar-fill"></div>
+            </div>
+            <span id="video-upload-status" class="video-upload-status">Uploading...</span>
+          </div>
+
           <p id="add-video-error" class="lock-error" role="alert" aria-live="polite"></p>
 
           <button id="save-video-btn" class="btn-primary add-submit-btn" type="submit">
@@ -695,9 +692,6 @@
           <p id="video-lb-story-ar" class="story-ar" dir="rtl" lang="ar"></p>
 
           <div class="video-lb-actions">
-            <a id="video-lb-link" class="btn-primary song-listen-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>
-              ▶ Open Video ↗
-            </a>
             <button id="video-lb-delete" class="btn-delete-memory" type="button" hidden>
               Remove this video
             </button>
@@ -715,8 +709,9 @@
     <!-- Firebase Compat SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
 
     <script src="config.js?v=12"></script>
-    <script src="app.js?v=16"></script>
+    <script src="app.js?v=18"></script>
   </body>
 </html>

@@ -226,6 +226,7 @@
   const LOCAL_FAVS_KEY = "dodo_mario_favs_v1";
 
   let db = null;
+  let fbStorage = null;
   const syncStatusEl = $("sync-status");
 
   const fbCfg = cfg.firebase;
@@ -241,6 +242,12 @@
         window.firebase.initializeApp(fbCfg.config);
       }
       db = window.firebase.firestore();
+      try {
+        if (typeof window.firebase.storage === "function") fbStorage = window.firebase.storage();
+      } catch (storageErr) {
+        console.warn("Firebase Storage unavailable:", storageErr);
+        fbStorage = null;
+      }
       if (syncStatusEl) {
         syncStatusEl.textContent = "● Synced live between Mario & دودو";
         syncStatusEl.classList.add("is-live");
@@ -747,8 +754,12 @@
         }
       }
 
-      // Direct video file URL
-      if (/\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u.pathname)) {
+      // Uploaded clip (Firebase Storage) or direct video file URL
+      if (
+        video.storagePath ||
+        host === "firebasestorage.googleapis.com" ||
+        /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u.pathname)
+      ) {
         return {
           type: "video",
           src: safeUrl,
@@ -993,6 +1004,14 @@
 
   async function deleteVideoById(id) {
     if (!id) return;
+    const target = dynamicVideos.find((v) => v.id === id);
+    if (target && target.storagePath && fbStorage) {
+      try {
+        await fbStorage.ref(target.storagePath).delete();
+      } catch (err) {
+        console.warn("Could not delete video file from storage:", err);
+      }
+    }
     if (db && !videosUseLocal) {
       await db.collection("videos").doc(id).delete();
     } else {
@@ -1033,7 +1052,6 @@
   // Add Video Modal
   const addVideoModal = $("add-video-modal");
   const addVideoForm = $("add-video-form");
-  const videoUrlInput = $("video-url");
   const videoFileInput = $("video-file-input");
   const videoFileName = $("video-file-name");
   const videoThumbInput = $("video-thumb-input");
@@ -1041,8 +1059,15 @@
   const videoThumbEmpty = $("video-thumb-empty");
   const addVideoError = $("add-video-error");
   const saveVideoBtn = $("save-video-btn");
-  const MAX_VIDEO_BYTES = 700 * 1024;
-  let selectedVideoDataUrl = "";
+  const videoFilePreview = $("video-file-preview");
+  const videoDropzoneEmpty = $("video-dropzone-empty");
+  const videoUploadProgress = $("video-upload-progress");
+  const videoUploadBar = $("video-upload-bar");
+  const videoUploadStatus = $("video-upload-status");
+  const MAX_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
+  let selectedVideoFile = null;
+  let selectedVideoPreviewUrl = "";
+  let selectedVideoIsPortrait = false;
   let selectedVideoThumbUrl = "";
   let selectedVideoTape = "blush";
 
@@ -1078,6 +1103,70 @@
     });
   });
 
+  function formatBytes(bytes) {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  function resetVideoFileSelection() {
+    selectedVideoFile = null;
+    selectedVideoIsPortrait = false;
+    if (selectedVideoPreviewUrl) URL.revokeObjectURL(selectedVideoPreviewUrl);
+    selectedVideoPreviewUrl = "";
+    if (videoFileInput) videoFileInput.value = "";
+    if (videoFilePreview) {
+      videoFilePreview.removeAttribute("src");
+      videoFilePreview.load();
+      videoFilePreview.hidden = true;
+    }
+    if (videoDropzoneEmpty) videoDropzoneEmpty.hidden = false;
+    if (videoFileName) {
+      videoFileName.textContent = "";
+      videoFileName.hidden = true;
+    }
+  }
+
+  function setVideoUploadProgress(pct, label) {
+    if (!videoUploadProgress) return;
+    videoUploadProgress.hidden = false;
+    if (videoUploadBar) videoUploadBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    if (videoUploadStatus) videoUploadStatus.textContent = label;
+  }
+
+  function hideVideoUploadProgress() {
+    if (!videoUploadProgress) return;
+    videoUploadProgress.hidden = true;
+    if (videoUploadBar) videoUploadBar.style.width = "0%";
+  }
+
+  function uploadVideoFile(file) {
+    return new Promise((resolve, reject) => {
+      const ext = (file.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
+      const path = `videos/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      const ref = fbStorage.ref(path);
+      const task = ref.put(file, { contentType: file.type || "video/mp4" });
+      task.on(
+        "state_changed",
+        (snap) => {
+          const pct = snap.totalBytes ? (snap.bytesTransferred / snap.totalBytes) * 100 : 0;
+          setVideoUploadProgress(
+            pct,
+            `Uploading... ${Math.round(pct)}% (${formatBytes(snap.bytesTransferred)} / ${formatBytes(snap.totalBytes)})`
+          );
+        },
+        reject,
+        async () => {
+          try {
+            const url = await task.snapshot.ref.getDownloadURL();
+            resolve({ url, path });
+          } catch (err) {
+            reject(err);
+          }
+        }
+      );
+    });
+  }
+
   if (videoFileInput) {
     videoFileInput.addEventListener("change", async () => {
       const file = videoFileInput.files && videoFileInput.files[0];
@@ -1085,36 +1174,37 @@
       addVideoError.textContent = "";
 
       if (file.size > MAX_VIDEO_BYTES) {
-        selectedVideoDataUrl = "";
-        videoFileInput.value = "";
-        if (videoFileName) videoFileName.textContent = "File too large (> 700 KB)";
-        addVideoError.textContent =
-          "Clips over 700 KB can't sync directly — please upload to Google Drive or YouTube and paste the link above ♥";
+        resetVideoFileSelection();
+        addVideoError.textContent = `That video is ${formatBytes(file.size)} — the max is ${formatBytes(MAX_VIDEO_BYTES)}.`;
         return;
       }
 
+      if (selectedVideoPreviewUrl) URL.revokeObjectURL(selectedVideoPreviewUrl);
+      selectedVideoFile = file;
+      selectedVideoPreviewUrl = URL.createObjectURL(file);
+
+      if (videoFilePreview) {
+        videoFilePreview.src = selectedVideoPreviewUrl;
+        videoFilePreview.hidden = false;
+        videoFilePreview.onloadedmetadata = () => {
+          selectedVideoIsPortrait = videoFilePreview.videoHeight > videoFilePreview.videoWidth;
+        };
+      }
+      if (videoDropzoneEmpty) videoDropzoneEmpty.hidden = true;
       if (videoFileName) {
-        const kb = Math.max(1, Math.round(file.size / 1024));
-        videoFileName.textContent = `${file.name} (${kb} KB)`;
+        videoFileName.textContent = `${file.name} (${formatBytes(file.size)})`;
+        videoFileName.hidden = false;
       }
 
-      const reader = new FileReader();
-      reader.onerror = () => {
-        addVideoError.textContent = "Could not read that video file.";
-      };
-      reader.onload = async () => {
-        selectedVideoDataUrl = String(reader.result || "");
-        if (!selectedVideoThumbUrl) {
-          const autoThumb = await extractVideoThumbnail(file);
-          if (autoThumb) {
-            selectedVideoThumbUrl = autoThumb;
-            videoThumbPreview.src = autoThumb;
-            videoThumbPreview.hidden = false;
-            videoThumbEmpty.hidden = true;
-          }
+      if (!selectedVideoThumbUrl) {
+        const autoThumb = await extractVideoThumbnail(file);
+        if (autoThumb && selectedVideoFile === file) {
+          selectedVideoThumbUrl = autoThumb;
+          videoThumbPreview.src = autoThumb;
+          videoThumbPreview.hidden = false;
+          videoThumbEmpty.hidden = true;
         }
-      };
-      reader.readAsDataURL(file);
+      }
     });
   }
 
@@ -1137,19 +1227,17 @@
   if (addVideoForm) {
     addVideoForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const rawUrl = videoUrlInput ? videoUrlInput.value.trim() : "";
       const caption = $("video-caption").value.trim();
       const story = $("video-story").value.trim();
       const date = $("video-date").value.trim() || new Date().toLocaleDateString();
       const addedBy = $("video-author").value;
 
-      const cleanUrl = rawUrl ? sanitizeHttpUrl(rawUrl) : "";
-      if (rawUrl && !cleanUrl) {
-        addVideoError.textContent = "Please enter a valid video link starting with https://";
+      if (!selectedVideoFile) {
+        addVideoError.textContent = "Please choose a video first ▶";
         return;
       }
-      if (!cleanUrl && !selectedVideoDataUrl) {
-        addVideoError.textContent = "Please paste a video link or choose a short clip first ▶";
+      if (!db || !fbStorage) {
+        addVideoError.textContent = "Video uploads need the live cloud sync (Firebase Storage) — please check your connection and try again.";
         return;
       }
       if (!caption) {
@@ -1159,13 +1247,17 @@
 
       addVideoError.textContent = "";
       saveVideoBtn.disabled = true;
-      saveVideoBtn.textContent = "Saving...";
+      saveVideoBtn.textContent = "Uploading...";
+      setVideoUploadProgress(0, "Uploading... 0%");
 
       try {
+        const uploaded = await uploadVideoFile(selectedVideoFile);
+        setVideoUploadProgress(100, "Saving...");
         const tilts = [-1.7, 1.4, -1.2, 1.8, -1.5, 1.3];
         await saveNewVideo({
-          src: selectedVideoDataUrl || cleanUrl,
-          url: cleanUrl,
+          src: uploaded.url,
+          storagePath: uploaded.path,
+          isPortrait: selectedVideoIsPortrait,
           poster: selectedVideoThumbUrl,
           caption,
           captionAr: "",
@@ -1180,9 +1272,8 @@
         });
 
         addVideoForm.reset();
-        selectedVideoDataUrl = "";
+        resetVideoFileSelection();
         selectedVideoThumbUrl = "";
-        if (videoFileName) videoFileName.textContent = "No clip selected";
         videoThumbPreview.hidden = true;
         videoThumbPreview.src = "";
         videoThumbEmpty.hidden = false;
@@ -1190,8 +1281,12 @@
         spawnHearts($("open-add-video-btn"), 14);
       } catch (err) {
         console.error(err);
-        addVideoError.textContent = "Could not save video. Check your connection or Firebase rules.";
+        addVideoError.textContent =
+          err && err.code === "storage/unauthorized"
+            ? "Upload blocked — Firebase Storage rules need to allow writes to /videos."
+            : "Could not upload the video. Check your connection or Firebase Storage setup.";
       } finally {
+        hideVideoUploadProgress();
         saveVideoBtn.disabled = false;
         saveVideoBtn.textContent = "Add to Our Videos ▶";
       }
@@ -1202,7 +1297,6 @@
   const videoLightbox = $("video-lightbox");
   const videoLbPlayer = $("video-lb-player");
   const videoLbAuthor = $("video-lb-author");
-  const videoLbLink = $("video-lb-link");
   const videoLbDelete = $("video-lb-delete");
   let activeVideoIndex = 0;
 
@@ -1256,14 +1350,6 @@
       videoLbAuthor.hidden = false;
     } else {
       videoLbAuthor.hidden = true;
-    }
-
-    const extUrl = parsed.externalUrl || sanitizeHttpUrl(video.url);
-    if (extUrl) {
-      videoLbLink.href = extUrl;
-      videoLbLink.hidden = false;
-    } else {
-      videoLbLink.hidden = true;
     }
 
     videoLbDelete.hidden = !(video.isUserAdded && video.id);

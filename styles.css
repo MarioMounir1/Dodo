@@ -1028,58 +1028,37 @@ body.is-locked .scrapbook {
 }
 
 /* Add Video Modal extras */
-.video-source-divider {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  font-size: 0.78rem;
-  color: var(--ink-muted);
+.video-preview-player {
+  width: 100%;
+  max-height: 260px;
+  display: block;
+  background: #000;
+  border-radius: 6px;
 }
 
-.video-source-divider::before,
-.video-source-divider::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: rgba(92, 68, 52, 0.15);
-}
-
-.video-file-picker {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 8px;
-  border: 1.5px dashed rgba(196, 87, 79, 0.35);
-  background: var(--bg-paper);
-  cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.video-file-picker:hover {
-  border-color: var(--rose);
-  background: #fff8f6;
-}
-
-.video-file-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.35rem 0.8rem;
-  border-radius: 999px;
-  background: rgba(196, 87, 79, 0.12);
-  color: var(--rose-deep);
-  font-size: 0.82rem;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.video-file-name {
-  font-size: 0.83rem;
+.video-file-meta {
+  margin: -0.25rem 0 0;
+  font-size: 0.8rem;
   color: var(--ink-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.video-upload-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.video-upload-progress .bucket-bar-fill {
+  width: 0%;
+  transition: width 0.2s ease;
+}
+
+.video-upload-status {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
 }
 
 .video-thumb-dropzone {
