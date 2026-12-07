@@ -2264,3 +2264,19 @@ body.is-locked .scrapbook {
     align-items: flex-start;
   }
 }
+
+.video-lb-external-cover {
+  position: relative;
+}
+
+.video-lb-loading {
+  position: absolute;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 0.85rem;
+}

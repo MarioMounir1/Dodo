@@ -226,7 +226,6 @@
   const LOCAL_FAVS_KEY = "dodo_mario_favs_v1";
 
   let db = null;
-  let fbStorage = null;
   const syncStatusEl = $("sync-status");
 
   const fbCfg = cfg.firebase;
@@ -242,12 +241,6 @@
         window.firebase.initializeApp(fbCfg.config);
       }
       db = window.firebase.firestore();
-      try {
-        if (typeof window.firebase.storage === "function") fbStorage = window.firebase.storage();
-      } catch (storageErr) {
-        console.warn("Firebase Storage unavailable:", storageErr);
-        fbStorage = null;
-      }
       if (syncStatusEl) {
         syncStatusEl.textContent = "● Synced live between Mario & دودو";
         syncStatusEl.classList.add("is-live");
@@ -671,6 +664,9 @@
   let videosUseLocal = !db;
 
   function parseVideoSource(video) {
+    if (video && video.chunkCount) {
+      return { type: "chunked", isPortrait: Boolean(video.isPortrait) };
+    }
     const rawSrc = String((video && (video.src || video.url)) || "").trim();
     if (!rawSrc) return { type: "none" };
 
@@ -756,7 +752,6 @@
 
       // Uploaded clip (Firebase Storage) or direct video file URL
       if (
-        video.storagePath ||
         host === "firebasestorage.googleapis.com" ||
         /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u.pathname)
       ) {
@@ -988,32 +983,14 @@
     });
   }
 
-  async function saveNewVideo(videoObj) {
-    if (db && !videosUseLocal) {
-      await db.collection("videos").add(videoObj);
-    } else {
-      const next = [
-        { ...videoObj, id: `vid_${Date.now()}`, isUserAdded: true },
-        ...readLocal(LOCAL_VIDEOS_KEY),
-      ];
-      writeLocal(LOCAL_VIDEOS_KEY, next);
-      dynamicVideos = next;
-      renderVideos();
-    }
-  }
-
   async function deleteVideoById(id) {
     if (!id) return;
-    const target = dynamicVideos.find((v) => v.id === id);
-    if (target && target.storagePath && fbStorage) {
-      try {
-        await fbStorage.ref(target.storagePath).delete();
-      } catch (err) {
-        console.warn("Could not delete video file from storage:", err);
-      }
-    }
     if (db && !videosUseLocal) {
-      await db.collection("videos").doc(id).delete();
+      const docRef = db.collection("videos").doc(id);
+      const chunks = await docRef.collection("chunks").get();
+      await Promise.all(chunks.docs.map((c) => c.ref.delete()));
+      await docRef.delete();
+      videoBlobCache.delete(id);
     } else {
       const next = readLocal(LOCAL_VIDEOS_KEY).filter((v) => v.id !== id);
       writeLocal(LOCAL_VIDEOS_KEY, next);
@@ -1064,7 +1041,7 @@
   const videoUploadProgress = $("video-upload-progress");
   const videoUploadBar = $("video-upload-bar");
   const videoUploadStatus = $("video-upload-status");
-  const MAX_VIDEO_BYTES = 500 * 1024 * 1024; // 500 MB
+  const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
   let selectedVideoFile = null;
   let selectedVideoPreviewUrl = "";
   let selectedVideoIsPortrait = false;
@@ -1139,32 +1116,48 @@
     if (videoUploadBar) videoUploadBar.style.width = "0%";
   }
 
-  function uploadVideoFile(file) {
+  // Firestore documents max out at 1 MB, so videos are saved as base64 pieces
+  // in a "chunks" subcollection and stitched back together when played.
+  const VIDEO_CHUNK_CHARS = 900000;
+
+  function readFileAsBase64(file) {
     return new Promise((resolve, reject) => {
-      const ext = (file.name.split(".").pop() || "mp4").toLowerCase().replace(/[^a-z0-9]/g, "") || "mp4";
-      const path = `videos/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const ref = fbStorage.ref(path);
-      const task = ref.put(file, { contentType: file.type || "video/mp4" });
-      task.on(
-        "state_changed",
-        (snap) => {
-          const pct = snap.totalBytes ? (snap.bytesTransferred / snap.totalBytes) * 100 : 0;
-          setVideoUploadProgress(
-            pct,
-            `Uploading... ${Math.round(pct)}% (${formatBytes(snap.bytesTransferred)} / ${formatBytes(snap.totalBytes)})`
-          );
-        },
-        reject,
-        async () => {
-          try {
-            const url = await task.snapshot.ref.getDownloadURL();
-            resolve({ url, path });
-          } catch (err) {
-            reject(err);
-          }
-        }
-      );
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read that video file."));
+      reader.onload = () => {
+        const result = String(reader.result || "");
+        resolve(result.slice(result.indexOf(",") + 1));
+      };
+      reader.readAsDataURL(file);
     });
+  }
+
+  async function uploadVideoChunks(docRef, file) {
+    const base64 = await readFileAsBase64(file);
+    const chunkCount = Math.ceil(base64.length / VIDEO_CHUNK_CHARS);
+    for (let i = 0; i < chunkCount; i++) {
+      await docRef
+        .collection("chunks")
+        .doc(String(i).padStart(4, "0"))
+        .set({ i, data: base64.slice(i * VIDEO_CHUNK_CHARS, (i + 1) * VIDEO_CHUNK_CHARS) });
+      const pct = ((i + 1) / chunkCount) * 100;
+      setVideoUploadProgress(pct, `Uploading... ${Math.round(pct)}%`);
+    }
+    return chunkCount;
+  }
+
+  const videoBlobCache = new Map();
+
+  async function loadChunkedVideoUrl(video) {
+    if (videoBlobCache.has(video.id)) return videoBlobCache.get(video.id);
+    const snap = await db.collection("videos").doc(video.id).collection("chunks").orderBy("i").get();
+    const base64 = snap.docs.map((d) => d.data().data || "").join("");
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: video.mimeType || "video/mp4" }));
+    videoBlobCache.set(video.id, url);
+    return url;
   }
 
   if (videoFileInput) {
@@ -1236,8 +1229,8 @@
         addVideoError.textContent = "Please choose a video first ▶";
         return;
       }
-      if (!db || !fbStorage) {
-        addVideoError.textContent = "Video uploads need the live cloud sync (Firebase Storage) — please check your connection and try again.";
+      if (!db) {
+        addVideoError.textContent = "Video uploads need the live cloud sync — please check your connection and try again.";
         return;
       }
       if (!caption) {
@@ -1251,12 +1244,13 @@
       setVideoUploadProgress(0, "Uploading... 0%");
 
       try {
-        const uploaded = await uploadVideoFile(selectedVideoFile);
+        const docRef = db.collection("videos").doc();
+        const chunkCount = await uploadVideoChunks(docRef, selectedVideoFile);
         setVideoUploadProgress(100, "Saving...");
         const tilts = [-1.7, 1.4, -1.2, 1.8, -1.5, 1.3];
-        await saveNewVideo({
-          src: uploaded.url,
-          storagePath: uploaded.path,
+        await docRef.set({
+          chunkCount,
+          mimeType: selectedVideoFile.type || "video/mp4",
           isPortrait: selectedVideoIsPortrait,
           poster: selectedVideoThumbUrl,
           caption,
@@ -1282,8 +1276,8 @@
       } catch (err) {
         console.error(err);
         addVideoError.textContent =
-          err && err.code === "storage/unauthorized"
-            ? "Upload blocked — Firebase Storage rules need to allow writes to /videos."
+          err && err.code === "permission-denied"
+            ? "Upload blocked — Firestore rules need to allow videos/{id}/chunks."
             : `Could not upload the video (${(err && (err.code || err.message)) || "unknown error"}).`;
       } finally {
         hideVideoUploadProgress();
@@ -1315,6 +1309,37 @@
       iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
       iframe.allowFullscreen = true;
       videoLbPlayer.appendChild(iframe);
+    } else if (parsed.type === "chunked") {
+      const loading = document.createElement("div");
+      loading.className = "video-lb-external-cover";
+      if (video.poster) {
+        const img = document.createElement("img");
+        img.src = video.poster;
+        img.alt = video.caption || "Video preview";
+        loading.appendChild(img);
+      }
+      const status = document.createElement("span");
+      status.className = "video-lb-loading";
+      status.textContent = "Loading video...";
+      loading.appendChild(status);
+      videoLbPlayer.appendChild(loading);
+      const requestedIndex = activeVideoIndex;
+      loadChunkedVideoUrl(video)
+        .then((url) => {
+          if (activeVideoIndex !== requestedIndex || !videoLightbox.classList.contains("is-open")) return;
+          videoLbPlayer.innerHTML = "";
+          const vid = document.createElement("video");
+          vid.src = url;
+          if (video.poster) vid.poster = video.poster;
+          vid.controls = true;
+          vid.playsInline = true;
+          vid.autoplay = true;
+          videoLbPlayer.appendChild(vid);
+        })
+        .catch((err) => {
+          console.error(err);
+          status.textContent = "Could not load this video.";
+        });
     } else if (parsed.type === "video") {
       const vid = document.createElement("video");
       vid.src = parsed.src;
