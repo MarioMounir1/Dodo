@@ -10,7 +10,7 @@
       href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Cairo:wght@400;600&family=Caveat:wght@500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=DM+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=13" />
+    <link rel="stylesheet" href="styles.css?v=14" />
   </head>
   <body class="is-locked">
     <!-- Subtle warm paper texture overlay -->
@@ -144,6 +144,7 @@
               <span>Our Memories</span>
               <span class="btn-arrow" aria-hidden="true">↓</span>
             </a>
+            <a href="#videos" class="btn-ghost">Our Videos ▶</a>
             <a href="#songs" class="btn-ghost">Our Songs ♪</a>
             <a href="#bucket" class="btn-ghost">Bucket List ✓</a>
             <a href="#notes" class="btn-ghost">Notes Wall ✎</a>
@@ -189,6 +190,25 @@
         </div>
 
         <div id="polaroid-grid" class="polaroid-grid" aria-label="Polaroid photo gallery"></div>
+      </section>
+
+      <!-- OUR VIDEOS -->
+      <section id="videos" class="section videos-section reveal">
+        <div class="section-header">
+          <p id="videos-kicker" class="section-kicker"></p>
+          <h2 id="videos-title" class="section-title"></h2>
+          <p id="videos-title-ar" class="section-subtitle-ar" dir="rtl" lang="ar"></p>
+          <p id="videos-hint" class="section-hint"></p>
+
+          <div class="videos-toolbar">
+            <button id="open-add-video-btn" class="btn-primary btn-add-memory" type="button">
+              <span>+ Add a Video ▶</span>
+              <span class="btn-ar-tag" dir="rtl" lang="ar">أضف فيديو</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="videos-grid" class="videos-grid" aria-label="Our video memories"></div>
       </section>
 
       <!-- OUR FAVORITE SONGS -->
@@ -558,11 +578,145 @@
       </div>
     </div>
 
+    <!-- ADD VIDEO MODAL -->
+    <div id="add-video-modal" class="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="add-video-title">
+      <div class="lightbox-backdrop" data-close-add-video="true"></div>
+      <div class="add-modal-card">
+        <button class="lightbox-close" type="button" aria-label="Close" data-close-add-video="true">×</button>
+
+        <h3 id="add-video-title" class="add-modal-title">Add a Video Memory ▶</h3>
+        <p class="add-modal-sub" dir="rtl" lang="ar">أضيفوا فيديو أو لينك لذكرى حلوة بينكم</p>
+
+        <form id="add-video-form" class="add-memory-form">
+          <div class="field-group">
+            <label class="field-label" for="video-url">Video link (YouTube, Google Drive, Vimeo, Streamable, or .mp4)</label>
+            <input
+              id="video-url"
+              class="field-input"
+              type="url"
+              placeholder="https://youtu.be/... or https://drive.google.com/..."
+              dir="ltr"
+            />
+          </div>
+
+          <div class="video-source-divider" aria-hidden="true">
+            <span>or upload a short clip (&lt; 700 KB)</span>
+          </div>
+
+          <label class="video-file-picker" for="video-file-input">
+            <input id="video-file-input" type="file" accept="video/*" hidden />
+            <span class="video-file-btn">🎬 Choose Video File</span>
+            <span id="video-file-name" class="video-file-name">No clip selected</span>
+          </label>
+
+          <label class="photo-dropzone video-thumb-dropzone" for="video-thumb-input" id="video-thumb-dropzone">
+            <input id="video-thumb-input" type="file" accept="image/*" hidden />
+            <img id="video-thumb-preview" class="photo-preview" alt="Selected video cover preview" hidden />
+            <div id="video-thumb-empty" class="dropzone-empty">
+              <span class="dropzone-icon" aria-hidden="true">🎞️</span>
+              <span class="dropzone-text">Optional cover photo / screenshot</span>
+              <span class="dropzone-ar" dir="rtl" lang="ar">صورة غلاف للفيديو (اختياري)</span>
+            </div>
+          </label>
+
+          <div class="form-row">
+            <div class="field-group">
+              <label class="field-label" for="video-author">Added by</label>
+              <select id="video-author" class="field-input">
+                <option value="دودو">دودو ♥</option>
+                <option value="Mario">Mario ♥</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="video-date">Date / Tag</label>
+              <input id="video-date" class="field-input" type="text" placeholder="e.g. Today" dir="auto" />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="video-caption">Short title / caption</label>
+            <input
+              id="video-caption"
+              class="field-input"
+              type="text"
+              placeholder="e.g. Our funniest car ride ♥"
+              dir="auto"
+              required
+            />
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="video-story">Story behind this video (optional)</label>
+            <textarea
+              id="video-story"
+              class="field-input field-textarea"
+              rows="3"
+              placeholder="Write anything about this moment (English or Arabic)..."
+              dir="auto"
+            ></textarea>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Washi tape color</span>
+            <div class="tape-picker" role="radiogroup" aria-label="Video tape color">
+              <button type="button" class="video-tape-choice tape-choice is-active" data-video-tape="blush">Blush</button>
+              <button type="button" class="video-tape-choice tape-choice" data-video-tape="cream">Cream</button>
+              <button type="button" class="video-tape-choice tape-choice" data-video-tape="sage">Sage</button>
+            </div>
+          </div>
+
+          <p id="add-video-error" class="lock-error" role="alert" aria-live="polite"></p>
+
+          <button id="save-video-btn" class="btn-primary add-submit-btn" type="submit">
+            Add to Our Videos ▶
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- VIDEO LIGHTBOX MODAL -->
+    <div id="video-lightbox" class="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="video-lb-caption">
+      <div class="lightbox-backdrop" data-close-video-lb="true"></div>
+      <div class="lightbox-card video-lightbox-card">
+        <button class="lightbox-close" type="button" aria-label="Close video" data-close-video-lb="true">×</button>
+
+        <div class="lightbox-polaroid video-lb-visual">
+          <div id="video-lb-player" class="video-lb-player"></div>
+          <div class="lightbox-meta">
+            <span id="video-lb-date" class="caption-date"></span>
+            <h3 id="video-lb-caption" class="caption-hand lightbox-title" dir="auto"></h3>
+            <p id="video-lb-caption-ar" class="caption-ar lightbox-title-ar" dir="rtl" lang="ar"></p>
+          </div>
+        </div>
+
+        <div class="lightbox-story">
+          <span id="video-lb-author" class="lb-author-tag" hidden></span>
+          <p id="video-lb-story" class="story-en" dir="auto"></p>
+          <p id="video-lb-story-ar" class="story-ar" dir="rtl" lang="ar"></p>
+
+          <div class="video-lb-actions">
+            <a id="video-lb-link" class="btn-primary song-listen-btn" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              ▶ Open Video ↗
+            </a>
+            <button id="video-lb-delete" class="btn-delete-memory" type="button" hidden>
+              Remove this video
+            </button>
+          </div>
+
+          <div class="lightbox-nav">
+            <button id="video-lb-prev" class="nav-pill" type="button">← Previous</button>
+            <span id="video-lb-counter" class="lb-counter"></span>
+            <button id="video-lb-next" class="nav-pill" type="button">Next →</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Firebase Compat SDK -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
-    <script src="config.js?v=11"></script>
-    <script src="app.js?v=15"></script>
+    <script src="config.js?v=12"></script>
+    <script src="app.js?v=16"></script>
   </body>
 </html>

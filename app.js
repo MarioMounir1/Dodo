@@ -219,6 +219,7 @@
 
   // ================= STORAGE (FIREBASE LIVE SYNC + LOCAL FALLBACK) =================
   const LOCAL_MEMORIES_KEY = "dodo_mario_memories_v1";
+  const LOCAL_VIDEOS_KEY = "dodo_mario_videos_v1";
   const LOCAL_SONGS_KEY = "dodo_mario_songs_v1";
   const LOCAL_NOTES_KEY = "dodo_mario_notes_v1";
   const LOCAL_BUCKET_KEY = "dodo_mario_bucket_v1";
@@ -632,18 +633,7 @@
     }
   });
 
-  // ================= OUR FAVORITE SONGS =================
-  const songsCfg = cfg.songsSection || {};
-  if ($("songs-kicker")) $("songs-kicker").textContent = songsCfg.kicker || "02 / Our Soundtrack";
-  if ($("songs-title")) $("songs-title").textContent = songsCfg.title || "Our Favorite Songs";
-  if ($("songs-title-ar")) $("songs-title-ar").textContent = songsCfg.titleAr || "";
-  if ($("songs-hint")) $("songs-hint").textContent = songsCfg.hint || "";
-
-  const songsGrid = $("songs-grid");
-  let dynamicSongs = [];
-  let songsUseLocal = !db;
-
-  function sanitizeSongUrl(url) {
+  function sanitizeHttpUrl(url) {
     const trimmed = String(url || "").trim();
     if (!trimmed) return "";
     try {
@@ -660,6 +650,679 @@
   function hasArabic(text) {
     return /[\u0600-\u06FF]/.test(String(text || ""));
   }
+
+  // ================= OUR VIDEOS =================
+  const videosCfg = cfg.videosSection || {};
+  if ($("videos-kicker")) $("videos-kicker").textContent = videosCfg.kicker || "02 / Our Videos";
+  if ($("videos-title")) $("videos-title").textContent = videosCfg.title || "Our Videos";
+  if ($("videos-title-ar")) $("videos-title-ar").textContent = videosCfg.titleAr || "";
+  if ($("videos-hint")) $("videos-hint").textContent = videosCfg.hint || "";
+
+  const videosGrid = $("videos-grid");
+  let dynamicVideos = [];
+  let visibleVideos = [...(videosCfg.videos || [])];
+  let videosUseLocal = !db;
+
+  function parseVideoSource(video) {
+    const rawSrc = String((video && (video.src || video.url)) || "").trim();
+    if (!rawSrc) return { type: "none" };
+
+    if (rawSrc.startsWith("data:video/") || (!/^https?:\/\//i.test(rawSrc) && !rawSrc.startsWith("javascript:"))) {
+      return { type: "video", src: rawSrc, isPortrait: Boolean(video.isPortrait) };
+    }
+
+    const safeUrl = sanitizeHttpUrl(rawSrc);
+    if (!safeUrl) return { type: "none" };
+
+    try {
+      const u = new URL(safeUrl);
+      const host = u.hostname.replace(/^www\./, "").toLowerCase();
+
+      // YouTube / YouTube Shorts
+      if (host === "youtu.be" || host.endsWith("youtube.com")) {
+        let ytId = "";
+        let isPortrait = false;
+        if (host === "youtu.be") {
+          ytId = u.pathname.split("/").filter(Boolean)[0] || "";
+        } else if (u.pathname.startsWith("/shorts/")) {
+          ytId = u.pathname.split("/")[2] || "";
+          isPortrait = true;
+        } else if (u.pathname.startsWith("/embed/")) {
+          ytId = u.pathname.split("/")[2] || "";
+        } else {
+          ytId = u.searchParams.get("v") || "";
+        }
+        if (/^[\w-]{6,20}$/.test(ytId)) {
+          return {
+            type: "iframe",
+            embedUrl: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`,
+            thumbUrl: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+            externalUrl: safeUrl,
+            provider: "YouTube",
+            isPortrait,
+          };
+        }
+      }
+
+      // Google Drive
+      if (host === "drive.google.com") {
+        const match = u.pathname.match(/\/file\/d\/([\w-]+)/);
+        const driveId = (match && match[1]) || u.searchParams.get("id") || "";
+        if (driveId) {
+          return {
+            type: "iframe",
+            embedUrl: `https://drive.google.com/file/d/${driveId}/preview`,
+            externalUrl: safeUrl,
+            provider: "Drive",
+            isPortrait: Boolean(video.isPortrait),
+          };
+        }
+      }
+
+      // Vimeo
+      if (host === "vimeo.com" || host === "player.vimeo.com") {
+        const match = u.pathname.match(/\/(\d+)/);
+        if (match && match[1]) {
+          return {
+            type: "iframe",
+            embedUrl: `https://player.vimeo.com/video/${match[1]}?autoplay=1`,
+            externalUrl: safeUrl,
+            provider: "Vimeo",
+            isPortrait: Boolean(video.isPortrait),
+          };
+        }
+      }
+
+      // Streamable
+      if (host === "streamable.com") {
+        const match = u.pathname.match(/\/(?:e\/)?([A-Za-z0-9]+)/);
+        if (match && match[1]) {
+          return {
+            type: "iframe",
+            embedUrl: `https://streamable.com/e/${match[1]}`,
+            externalUrl: safeUrl,
+            provider: "Streamable",
+            isPortrait: Boolean(video.isPortrait),
+          };
+        }
+      }
+
+      // Direct video file URL
+      if (/\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(u.pathname)) {
+        return {
+          type: "video",
+          src: safeUrl,
+          externalUrl: safeUrl,
+          provider: "Clip",
+          isPortrait: Boolean(video.isPortrait),
+        };
+      }
+
+      return {
+        type: "external",
+        externalUrl: safeUrl,
+        provider: host.split(".")[0],
+        isPortrait: Boolean(video.isPortrait),
+      };
+    } catch {
+      return { type: "none" };
+    }
+  }
+
+  function extractVideoThumbnail(file) {
+    return new Promise((resolve) => {
+      const objUrl = URL.createObjectURL(file);
+      const vid = document.createElement("video");
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = "metadata";
+
+      const cleanup = () => URL.revokeObjectURL(objUrl);
+
+      vid.addEventListener("error", () => {
+        cleanup();
+        resolve("");
+      });
+
+      vid.addEventListener("loadeddata", () => {
+        try {
+          vid.currentTime = Math.min(0.4, (vid.duration || 1) * 0.15);
+        } catch {
+          cleanup();
+          resolve("");
+        }
+      });
+
+      vid.addEventListener("seeked", () => {
+        try {
+          const MAX_SIDE = 720;
+          let width = vid.videoWidth || 640;
+          let height = vid.videoHeight || 360;
+          if (width > MAX_SIDE || height > MAX_SIDE) {
+            if (width >= height) {
+              height = Math.round((height * MAX_SIDE) / width);
+              width = MAX_SIDE;
+            } else {
+              width = Math.round((width * MAX_SIDE) / height);
+              height = MAX_SIDE;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext("2d").drawImage(vid, 0, 0, width, height);
+          const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+          cleanup();
+          resolve(dataUrl);
+        } catch {
+          cleanup();
+          resolve("");
+        }
+      });
+
+      vid.src = objUrl;
+    });
+  }
+
+  function renderVideoPlaceholder(container, video) {
+    container.innerHTML = "";
+    const ph = document.createElement("div");
+    ph.className = `photo-placeholder tone-${video.placeholderTone || "warm"}`;
+    ph.innerHTML = `
+      <span class="ph-icon" aria-hidden="true">🎞️</span>
+      <span class="ph-label"></span>
+    `;
+    ph.querySelector(".ph-label").textContent = video.caption || "Our video memory";
+    container.appendChild(ph);
+  }
+
+  function populateVideoThumb(container, video, parsed) {
+    container.innerHTML = "";
+    const thumbSrc = video.poster || parsed.thumbUrl || "";
+
+    if (thumbSrc) {
+      const img = document.createElement("img");
+      img.src = thumbSrc;
+      img.alt = video.caption || "Video memory";
+      img.loading = "lazy";
+      img.addEventListener("error", () => {
+        renderVideoPlaceholder(container, video);
+      });
+      container.appendChild(img);
+    } else if (parsed.type === "video" && parsed.src) {
+      const vid = document.createElement("video");
+      vid.src = `${parsed.src}#t=0.1`;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = "metadata";
+      container.appendChild(vid);
+    } else {
+      renderVideoPlaceholder(container, video);
+    }
+
+    const overlay = document.createElement("div");
+    overlay.className = "video-play-overlay";
+    overlay.innerHTML = '<span class="video-play-circle" aria-hidden="true">▶</span>';
+    container.appendChild(overlay);
+  }
+
+  function renderVideos() {
+    if (!videosGrid) return;
+    visibleVideos = [...(videosCfg.videos || []), ...dynamicVideos];
+    videosGrid.innerHTML = "";
+
+    if (!visibleVideos.length) {
+      const empty = document.createElement("p");
+      empty.className = "videos-empty";
+      empty.textContent =
+        videosCfg.emptyText || 'No videos saved yet — tap "+ Add a Video" to save our first clip ▶';
+      videosGrid.appendChild(empty);
+      return;
+    }
+
+    const tilts = [-1.7, 1.4, -1.2, 1.8, -1.5, 1.3];
+
+    visibleVideos.forEach((video, idx) => {
+      const parsed = parseVideoSource(video);
+      const card = document.createElement("article");
+      card.className = "video-card";
+      card.style.setProperty("--tilt", `${video.tilt ?? tilts[idx % tilts.length]}deg`);
+      card.tabIndex = 0;
+      card.setAttribute("role", "button");
+      card.setAttribute("aria-label", `Play video: ${video.caption || "Video memory"}`);
+
+      const tape = document.createElement("div");
+      tape.className = `washi-tape washi-${video.tape || "blush"}`;
+      tape.setAttribute("aria-hidden", "true");
+
+      const badge = document.createElement("span");
+      badge.className = "video-badge-film";
+      badge.textContent = parsed.provider ? `▶ ${parsed.provider}` : "▶ Video";
+
+      card.append(tape, badge);
+
+      if (video.addedBy) {
+        const authorPill = document.createElement("span");
+        authorPill.className = "polaroid-author-pill";
+        authorPill.textContent = `By ${video.addedBy} ♥`;
+        card.appendChild(authorPill);
+      }
+
+      const frame = document.createElement("div");
+      frame.className = "video-frame";
+      populateVideoThumb(frame, video, parsed);
+
+      const body = document.createElement("div");
+      body.className = "video-body";
+
+      const cap = document.createElement("h3");
+      cap.className = "video-caption";
+      cap.dir = "auto";
+      cap.textContent = video.caption || "Our Video";
+      body.appendChild(cap);
+
+      if (video.captionAr) {
+        const capAr = document.createElement("p");
+        capAr.className = "video-caption-ar";
+        capAr.dir = "rtl";
+        capAr.lang = "ar";
+        capAr.textContent = video.captionAr;
+        body.appendChild(capAr);
+      }
+
+      if (video.story) {
+        const storyPreview = document.createElement("p");
+        storyPreview.className = "video-story-preview";
+        storyPreview.dir = hasArabic(video.story) ? "rtl" : "auto";
+        storyPreview.textContent = video.story;
+        body.appendChild(storyPreview);
+      }
+
+      const footer = document.createElement("div");
+      footer.className = "video-card-footer";
+
+      const dateSpan = document.createElement("span");
+      dateSpan.className = "video-date";
+      dateSpan.textContent = video.date || "Video Memory";
+      footer.appendChild(dateSpan);
+
+      if (video.isUserAdded && video.id) {
+        const delBtn = document.createElement("button");
+        delBtn.className = "note-delete";
+        delBtn.type = "button";
+        delBtn.title = "Remove video";
+        delBtn.setAttribute("aria-label", "Remove video");
+        delBtn.textContent = "×";
+        delBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          if (confirm("Remove this video from our scrapbook?")) {
+            await deleteVideoById(video.id);
+          }
+        });
+        footer.appendChild(delBtn);
+      }
+
+      card.append(frame, body, footer);
+
+      const openThisVideo = () => openVideoLightbox(idx);
+      card.addEventListener("click", openThisVideo);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          openThisVideo();
+        }
+      });
+
+      videosGrid.appendChild(card);
+    });
+  }
+
+  async function saveNewVideo(videoObj) {
+    if (db && !videosUseLocal) {
+      await db.collection("videos").add(videoObj);
+    } else {
+      const next = [
+        { ...videoObj, id: `vid_${Date.now()}`, isUserAdded: true },
+        ...readLocal(LOCAL_VIDEOS_KEY),
+      ];
+      writeLocal(LOCAL_VIDEOS_KEY, next);
+      dynamicVideos = next;
+      renderVideos();
+    }
+  }
+
+  async function deleteVideoById(id) {
+    if (!id) return;
+    if (db && !videosUseLocal) {
+      await db.collection("videos").doc(id).delete();
+    } else {
+      const next = readLocal(LOCAL_VIDEOS_KEY).filter((v) => v.id !== id);
+      writeLocal(LOCAL_VIDEOS_KEY, next);
+      dynamicVideos = next;
+      renderVideos();
+    }
+  }
+
+  if (db) {
+    db.collection("videos")
+      .orderBy("createdAt", "desc")
+      .onSnapshot(
+        (snapshot) => {
+          videosUseLocal = false;
+          dynamicVideos = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            isUserAdded: true,
+            ...doc.data(),
+          }));
+          renderVideos();
+        },
+        (err) => {
+          console.warn("Videos Firestore fallback to local:", err);
+          if (!dynamicVideos.length) {
+            videosUseLocal = true;
+            dynamicVideos = readLocal(LOCAL_VIDEOS_KEY).map((v) => ({ ...v, isUserAdded: true }));
+            renderVideos();
+          }
+        }
+      );
+  } else {
+    dynamicVideos = readLocal(LOCAL_VIDEOS_KEY).map((v) => ({ ...v, isUserAdded: true }));
+    renderVideos();
+  }
+
+  // Add Video Modal
+  const addVideoModal = $("add-video-modal");
+  const addVideoForm = $("add-video-form");
+  const videoUrlInput = $("video-url");
+  const videoFileInput = $("video-file-input");
+  const videoFileName = $("video-file-name");
+  const videoThumbInput = $("video-thumb-input");
+  const videoThumbPreview = $("video-thumb-preview");
+  const videoThumbEmpty = $("video-thumb-empty");
+  const addVideoError = $("add-video-error");
+  const saveVideoBtn = $("save-video-btn");
+  const MAX_VIDEO_BYTES = 700 * 1024;
+  let selectedVideoDataUrl = "";
+  let selectedVideoThumbUrl = "";
+  let selectedVideoTape = "blush";
+
+  function openAddVideoModal() {
+    if (!addVideoModal) return;
+    addVideoModal.classList.add("is-open");
+    addVideoModal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeAddVideoModal() {
+    if (!addVideoModal) return;
+    addVideoModal.classList.remove("is-open");
+    addVideoModal.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+  }
+
+  if ($("open-add-video-btn")) {
+    $("open-add-video-btn").addEventListener("click", openAddVideoModal);
+  }
+
+  if (addVideoModal) {
+    addVideoModal.addEventListener("click", (e) => {
+      if (e.target.dataset.closeAddVideo === "true") closeAddVideoModal();
+    });
+  }
+
+  document.querySelectorAll(".video-tape-choice").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".video-tape-choice").forEach((b) => b.classList.remove("is-active"));
+      btn.classList.add("is-active");
+      selectedVideoTape = btn.dataset.videoTape;
+    });
+  });
+
+  if (videoFileInput) {
+    videoFileInput.addEventListener("change", async () => {
+      const file = videoFileInput.files && videoFileInput.files[0];
+      if (!file) return;
+      addVideoError.textContent = "";
+
+      if (file.size > MAX_VIDEO_BYTES) {
+        selectedVideoDataUrl = "";
+        videoFileInput.value = "";
+        if (videoFileName) videoFileName.textContent = "File too large (> 700 KB)";
+        addVideoError.textContent =
+          "Clips over 700 KB can't sync directly — please upload to Google Drive or YouTube and paste the link above ♥";
+        return;
+      }
+
+      if (videoFileName) {
+        const kb = Math.max(1, Math.round(file.size / 1024));
+        videoFileName.textContent = `${file.name} (${kb} KB)`;
+      }
+
+      const reader = new FileReader();
+      reader.onerror = () => {
+        addVideoError.textContent = "Could not read that video file.";
+      };
+      reader.onload = async () => {
+        selectedVideoDataUrl = String(reader.result || "");
+        if (!selectedVideoThumbUrl) {
+          const autoThumb = await extractVideoThumbnail(file);
+          if (autoThumb) {
+            selectedVideoThumbUrl = autoThumb;
+            videoThumbPreview.src = autoThumb;
+            videoThumbPreview.hidden = false;
+            videoThumbEmpty.hidden = true;
+          }
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  if (videoThumbInput) {
+    videoThumbInput.addEventListener("change", async () => {
+      const file = videoThumbInput.files && videoThumbInput.files[0];
+      if (!file) return;
+      addVideoError.textContent = "";
+      try {
+        selectedVideoThumbUrl = await compressImageFile(file);
+        videoThumbPreview.src = selectedVideoThumbUrl;
+        videoThumbPreview.hidden = false;
+        videoThumbEmpty.hidden = true;
+      } catch {
+        addVideoError.textContent = "Could not load that cover photo. Please try another image.";
+      }
+    });
+  }
+
+  if (addVideoForm) {
+    addVideoForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const rawUrl = videoUrlInput ? videoUrlInput.value.trim() : "";
+      const caption = $("video-caption").value.trim();
+      const story = $("video-story").value.trim();
+      const date = $("video-date").value.trim() || new Date().toLocaleDateString();
+      const addedBy = $("video-author").value;
+
+      const cleanUrl = rawUrl ? sanitizeHttpUrl(rawUrl) : "";
+      if (rawUrl && !cleanUrl) {
+        addVideoError.textContent = "Please enter a valid video link starting with https://";
+        return;
+      }
+      if (!cleanUrl && !selectedVideoDataUrl) {
+        addVideoError.textContent = "Please paste a video link or choose a short clip first ▶";
+        return;
+      }
+      if (!caption) {
+        addVideoError.textContent = "Please add a short title / caption ♥";
+        return;
+      }
+
+      addVideoError.textContent = "";
+      saveVideoBtn.disabled = true;
+      saveVideoBtn.textContent = "Saving...";
+
+      try {
+        const tilts = [-1.7, 1.4, -1.2, 1.8, -1.5, 1.3];
+        await saveNewVideo({
+          src: selectedVideoDataUrl || cleanUrl,
+          url: cleanUrl,
+          poster: selectedVideoThumbUrl,
+          caption,
+          captionAr: "",
+          story,
+          storyAr: "",
+          date,
+          addedBy,
+          tape: selectedVideoTape,
+          tilt: tilts[Math.floor(Math.random() * tilts.length)],
+          isUserAdded: true,
+          createdAt: Date.now(),
+        });
+
+        addVideoForm.reset();
+        selectedVideoDataUrl = "";
+        selectedVideoThumbUrl = "";
+        if (videoFileName) videoFileName.textContent = "No clip selected";
+        videoThumbPreview.hidden = true;
+        videoThumbPreview.src = "";
+        videoThumbEmpty.hidden = false;
+        closeAddVideoModal();
+        spawnHearts($("open-add-video-btn"), 14);
+      } catch (err) {
+        console.error(err);
+        addVideoError.textContent = "Could not save video. Check your connection or Firebase rules.";
+      } finally {
+        saveVideoBtn.disabled = false;
+        saveVideoBtn.textContent = "Add to Our Videos ▶";
+      }
+    });
+  }
+
+  // Video Lightbox Modal
+  const videoLightbox = $("video-lightbox");
+  const videoLbPlayer = $("video-lb-player");
+  const videoLbAuthor = $("video-lb-author");
+  const videoLbLink = $("video-lb-link");
+  const videoLbDelete = $("video-lb-delete");
+  let activeVideoIndex = 0;
+
+  function renderVideoLightbox() {
+    const video = visibleVideos[activeVideoIndex];
+    if (!video || !videoLbPlayer) return;
+
+    const parsed = parseVideoSource(video);
+    videoLbPlayer.innerHTML = "";
+    videoLbPlayer.classList.toggle("is-portrait", Boolean(parsed.isPortrait));
+
+    if (parsed.type === "iframe") {
+      const iframe = document.createElement("iframe");
+      iframe.src = parsed.embedUrl;
+      iframe.title = video.caption || "Video player";
+      iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+      iframe.allowFullscreen = true;
+      videoLbPlayer.appendChild(iframe);
+    } else if (parsed.type === "video") {
+      const vid = document.createElement("video");
+      vid.src = parsed.src;
+      if (video.poster) vid.poster = video.poster;
+      vid.controls = true;
+      vid.playsInline = true;
+      vid.autoplay = true;
+      videoLbPlayer.appendChild(vid);
+    } else {
+      const cover = document.createElement("div");
+      cover.className = "video-lb-external-cover";
+      const thumbSrc = video.poster || parsed.thumbUrl || "";
+      if (thumbSrc) {
+        const img = document.createElement("img");
+        img.src = thumbSrc;
+        img.alt = video.caption || "Video preview";
+        cover.appendChild(img);
+      } else {
+        renderVideoPlaceholder(cover, video);
+      }
+      videoLbPlayer.appendChild(cover);
+    }
+
+    $("video-lb-date").textContent = video.date || "";
+    $("video-lb-caption").textContent = video.caption || "";
+    $("video-lb-caption-ar").textContent = video.captionAr || "";
+    $("video-lb-story").textContent = video.story || "";
+    $("video-lb-story-ar").textContent = video.storyAr || "";
+    $("video-lb-counter").textContent = `${activeVideoIndex + 1} / ${visibleVideos.length}`;
+
+    if (video.addedBy) {
+      videoLbAuthor.textContent = `Added by ${video.addedBy} ♥`;
+      videoLbAuthor.hidden = false;
+    } else {
+      videoLbAuthor.hidden = true;
+    }
+
+    const extUrl = parsed.externalUrl || sanitizeHttpUrl(video.url);
+    if (extUrl) {
+      videoLbLink.href = extUrl;
+      videoLbLink.hidden = false;
+    } else {
+      videoLbLink.hidden = true;
+    }
+
+    videoLbDelete.hidden = !(video.isUserAdded && video.id);
+  }
+
+  function openVideoLightbox(index) {
+    if (!videoLightbox) return;
+    activeVideoIndex = index;
+    renderVideoLightbox();
+    videoLightbox.classList.add("is-open");
+    videoLightbox.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+  }
+
+  function closeVideoLightbox() {
+    if (!videoLightbox) return;
+    if (videoLbPlayer) videoLbPlayer.innerHTML = "";
+    videoLightbox.classList.remove("is-open");
+    videoLightbox.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+  }
+
+  function stepVideoLightbox(delta) {
+    if (!visibleVideos.length) return;
+    activeVideoIndex = (activeVideoIndex + delta + visibleVideos.length) % visibleVideos.length;
+    renderVideoLightbox();
+  }
+
+  if (videoLightbox) {
+    videoLightbox.addEventListener("click", (e) => {
+      if (e.target.dataset.closeVideoLb === "true") closeVideoLightbox();
+    });
+  }
+  if ($("video-lb-prev")) {
+    $("video-lb-prev").addEventListener("click", () => stepVideoLightbox(-1));
+  }
+  if ($("video-lb-next")) {
+    $("video-lb-next").addEventListener("click", () => stepVideoLightbox(1));
+  }
+  if (videoLbDelete) {
+    videoLbDelete.addEventListener("click", async () => {
+      const video = visibleVideos[activeVideoIndex];
+      if (!video || !video.id) return;
+      if (!confirm("Remove this video from our scrapbook?")) return;
+      await deleteVideoById(video.id);
+      closeVideoLightbox();
+    });
+  }
+
+  // ================= OUR FAVORITE SONGS =================
+  const songsCfg = cfg.songsSection || {};
+  if ($("songs-kicker")) $("songs-kicker").textContent = songsCfg.kicker || "03 / Our Soundtrack";
+  if ($("songs-title")) $("songs-title").textContent = songsCfg.title || "Our Favorite Songs";
+  if ($("songs-title-ar")) $("songs-title-ar").textContent = songsCfg.titleAr || "";
+  if ($("songs-hint")) $("songs-hint").textContent = songsCfg.hint || "";
+
+  const songsGrid = $("songs-grid");
+  let dynamicSongs = [];
+  let songsUseLocal = !db;
 
   function populateSongFrame(container, song) {
     container.innerHTML = "";
@@ -757,7 +1420,7 @@
       const footer = document.createElement("div");
       footer.className = "song-card-footer";
 
-      const safeLink = sanitizeSongUrl(song.link);
+      const safeLink = sanitizeHttpUrl(song.link);
       if (safeLink) {
         const listenLink = document.createElement("a");
         listenLink.className = "song-listen-pill";
@@ -937,7 +1600,7 @@
         return;
       }
 
-      const link = rawLink ? sanitizeSongUrl(rawLink) : "";
+      const link = rawLink ? sanitizeHttpUrl(rawLink) : "";
       if (rawLink && !link) {
         addSongError.textContent = "Please enter a valid link starting with https://";
         return;
@@ -1011,7 +1674,7 @@
     songLbQuote.textContent = song.quote ? `“${song.quote}”` : "";
     songLbQuote.dir = hasArabic(song.quote) ? "rtl" : "auto";
 
-    const safeLink = sanitizeSongUrl(song.link);
+    const safeLink = sanitizeHttpUrl(song.link);
     if (safeLink) {
       songLbLink.href = safeLink;
       songLbLink.hidden = false;
@@ -1477,6 +2140,16 @@
   document.addEventListener("keydown", (e) => {
     if (addModal.classList.contains("is-open") && e.key === "Escape") {
       closeAddModal();
+      return;
+    }
+    if (addVideoModal && addVideoModal.classList.contains("is-open") && e.key === "Escape") {
+      closeAddVideoModal();
+      return;
+    }
+    if (videoLightbox && videoLightbox.classList.contains("is-open")) {
+      if (e.key === "Escape") closeVideoLightbox();
+      if (e.key === "ArrowLeft") stepVideoLightbox(-1);
+      if (e.key === "ArrowRight") stepVideoLightbox(1);
       return;
     }
     if (addSongModal && addSongModal.classList.contains("is-open") && e.key === "Escape") {

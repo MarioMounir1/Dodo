@@ -176,9 +176,19 @@ window.SCRAPBOOK_CONFIG = {
     },
   ],
 
+  // Our Videos
+  videosSection: {
+    kicker: "02 / Our Videos",
+    title: "Our Videos",
+    titleAr: "فيديوهاتنا وذكرياتنا الحلوة",
+    hint: "Little clips, funny moments, and favorite videos we want to keep forever ▶",
+    emptyText: 'No videos saved yet — tap "+ Add a Video" to save our first clip ▶',
+    videos: [],
+  },
+
   // Our Favorite Songs
   songsSection: {
-    kicker: "02 / Our Soundtrack",
+    kicker: "03 / Our Soundtrack",
     title: "Our Favorite Songs",
     titleAr: "أغانينا اللي بنحبها سوا",
     hint: "Screenshots, lyrics, and the songs that always remind us of each other ♪",
@@ -188,7 +198,7 @@ window.SCRAPBOOK_CONFIG = {
 
   // Shared Couple Bucket List
   bucketSection: {
-    kicker: "03 / Our Bucket List",
+    kicker: "04 / Our Bucket List",
     title: "Things We Want to Do Together",
     titleAr: "حاجات عايزين نعملها سوا",
     hint: "Add new ideas anytime and check them off when we do them together ♥",
@@ -203,7 +213,7 @@ window.SCRAPBOOK_CONFIG = {
 
   // Shared Notes Wall
   notesSection: {
-    kicker: "04 / Our Notes Wall",
+    kicker: "05 / Our Notes Wall",
     title: "Leave a Note Anytime",
     titleAr: "",
     hint: "Sweet messages, random thoughts, inside jokes, or little reminders ♥",
@@ -213,7 +223,7 @@ window.SCRAPBOOK_CONFIG = {
 
   // Saved Letter section
   letter: {
-    eyebrow: "05 / Where It All Began",
+    eyebrow: "06 / Where It All Began",
     title: "A Note Kept Forever",
     titleAr: "كلام محفوظ من القلب",
     greeting: "To our story — Mario & دودو,",
